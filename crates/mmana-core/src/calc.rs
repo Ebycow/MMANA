@@ -170,6 +170,8 @@ pub enum WarningCode {
     NonPositivePower,
     /// The input power is within the rounding of the calculation.
     NegligiblePower,
+    /// The antenna radiates several times the input power: the gain is far too high.
+    ExcessRadiation,
     /// One conductor is divided into more segments than the results stay steady with.
     TooManySegments,
     /// A segment is long for its distance to another wire (`checks::CLOSE_WIRE_RATIO`).
@@ -315,6 +317,34 @@ pub(crate) fn takes_power(power: f64, apparent: f64) -> bool {
     power > 1e-6 * apparent
 }
 
+/// How many times the input power an antenna can radiate before the result is
+/// warned about. None radiates more than it takes, but MININEC finds the feed
+/// resistance over perfect ground, which is too low for a horizontal antenna
+/// near real ground: a dipole 0.05 λ above poor soil comes to 2.4 times, one
+/// at 0.035 λ to 4.2. Above 0.1 λ it keeps within a tenth.
+const MAX_RADIATED_RATIO: f64 = 4.0;
+
+/// The warning about an antenna that radiates more than
+/// [`MAX_RADIATED_RATIO`] times what it takes, whose highest gain is `gain_dbi`.
+fn excess_radiation(e: &Mininec, gain_dbi: f32) -> Option<CalcWarning> {
+    // (the mean over all directions is no higher than the highest gain)
+    if f64::from(gain_dbi) <= 10.0 * MAX_RADIATED_RATIO.log10() {
+        return None;
+    }
+    // a few directions tell for nearly every antenna; a beam narrower than
+    // their spacing can seem to radiate too much, so many confirm it
+    let ratio = [400, 8000].into_iter().map(|n| e.radiated_ratio(n)).take_while(|&r| r > MAX_RADIATED_RATIO).nth(1)?;
+    Some(CalcWarning::new(
+        WarningCode::ExcessRadiation,
+        Vec::new(),
+        format!(
+            "the antenna radiates {ratio:.1} times its input power, which is impossible: the model is outside what \
+             MININEC can calculate, such as horizontal wires very close to real ground, so the gain is far too high \
+             and the impedance is not reliable"
+        ),
+    ))
+}
+
 /// Segments one conductor can be divided into before MININEC's results start
 /// to drift. Beyond it the error grows with each segment added, whatever
 /// their length in wavelengths or the wire radius (the original gives the
@@ -367,7 +397,8 @@ fn most_divided_conductor(ap: &AntDef) -> Option<(Vec<usize>, i64)> {
 }
 
 impl Solved {
-    /// What makes the result doubtful (as `CalcResult::warnings`).
+    /// What makes the result doubtful (as `CalcResult::warnings`, but for
+    /// `ExcessRadiation`, which takes the patterns).
     pub fn warnings(&self) -> &[CalcWarning] {
         &self.warnings
     }
@@ -434,7 +465,7 @@ impl Solved {
                     segments: w.seg,
                 })
                 .collect(),
-            warnings: self.warnings.clone(),
+            warnings: self.warnings.iter().cloned().chain(excess_radiation(e, p.max_g)).collect(),
         };
         validate::result(&r)?;
         Ok(r)

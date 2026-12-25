@@ -1545,7 +1545,10 @@ impl<F: FnMut(&Progress) -> bool> Search<'_, F> {
             meaningful: !r.warnings.iter().any(|w| {
                 matches!(
                     w.code,
-                    WarningCode::NonPositivePower | WarningCode::NegligiblePower | WarningCode::OverlappingWires
+                    WarningCode::NonPositivePower
+                        | WarningCode::NegligiblePower
+                        | WarningCode::ExcessRadiation
+                        | WarningCode::OverlappingWires
                 )
             }),
         })
@@ -1661,8 +1664,9 @@ impl<F: FnMut(&Progress) -> bool> Search<'_, F> {
                     self.v += if self.setup.emphasize_first_band { s / self.bands as f64 } else { s };
                 }
                 // a band that takes no power (MININEC broke down, as with a
-                // feed resistance below 0, or one within rounding of 0) or
-                // whose wires overlap scores the least, never the best; the
+                // feed resistance below 0, or one within rounding of 0), that
+                // radiates several times what it takes or whose wires overlap
+                // scores the least, never the best; the
                 // original scores it, and the matching goal gets a NaN
                 if !self.setup.sweep_only && (meaningless || !self.v.is_finite()) {
                     self.v = f64::MIN;
@@ -2912,6 +2916,27 @@ mod tests {
         assert!(scores.iter().any(|&(s, r)| s == f64::MIN && r < 0.0), "{scores:?}");
         assert!(scores.iter().all(|(s, _)| !s.is_nan()));
         assert!(out.best.unwrap().impedance.re > 0.0);
+    }
+
+    #[test]
+    fn a_trial_that_radiates_more_than_it_takes_is_never_the_best() {
+        // the Beverage lowered to 23 cm "gained" 57.7 dBi, and moving it by
+        // a nanometre changed its resistance by 1 %
+        let project = sample("BEVERAGE.MAA");
+        let target = VariableTarget::Element { element: 0, part: ElementPart::HeightAll };
+        let mut setup = setup_of(&project, &[SetupOp::SetTarget { index: 0, target }]).setup;
+        setup.absolute_pitch = true;
+        setup.variables[0].pitch = 0.25;
+        setup.weights = Weights { gain: 100, fb: 0, jx: 0, swr: 0, elevation: 0, matching: 0, current: 0 };
+        setup.goals.max_gain_dbi = 100.0;
+        let mut scores = Vec::new();
+        let out = optimize(&project, &CalcOptions::default(), &setup, Some(40), |p| {
+            scores.extend(p.score.map(|s| (p.values[0], p.gain_dbi, s)));
+            true
+        })
+        .unwrap();
+        assert!(scores.iter().any(|&(_, gain, s)| s == f64::MIN && gain > 15.0), "{scores:?}");
+        assert!(out.best.unwrap().gain_dbi < 15.0, "{scores:?}");
     }
 
     #[test]
