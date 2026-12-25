@@ -46,4 +46,6 @@ jobs:
       - run: npm audit --omit=dev
       # the build and test tools too, from high up (npm has no way to ignore
       # one advisory, and openapi-typescript holds a moderate one: minimatch)
-      - run: npm audit --audit-level=high
+      # also when the step above fails, so that one advisory does not hide another
+      - if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
