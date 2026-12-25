@@ -540,7 +540,7 @@ pub fn stub(input: &StubInput) -> Result<Stub, CalcError> {
             core_l += rmd * 100.0 / 2.0;
         }
     }
-    let quarter_wave_mhz = (core_l >= 1e-5).then(|| 299.8 * core_p / (4.0 * (core_l * 0.01)));
+    let quarter_wave_mhz = (core_l >= 1e-5).then_some(299.8 * core_p / (4.0 * (core_l * 0.01)));
     let kind = if core_x >= 0.0 { LumpedKind::L } else { LumpedKind::C };
     let stub = Stub {
         reactance_ohm: (core_x != OPEN).then_some(core_x),
