@@ -1925,7 +1925,7 @@ export interface components {
             part: components["schemas"]["StackPart"];
         };
         /** @enum {string} */
-        WarningCode: "belowGround" | "nonPositivePower" | "negligiblePower" | "tooManySegments" | "closeWires" | "overlappingWires";
+        WarningCode: "belowGround" | "nonPositivePower" | "negligiblePower" | "excessRadiation" | "tooManySegments" | "closeWires" | "overlappingWires";
         Wavelengths: {
             /** Format: double */
             fiveEighthsM: number;

@@ -325,7 +325,8 @@ impl Figures {
 
     /// What a calculation of `project` at `frequency_mhz` gives, and whether
     /// the figures mean something: the antenna takes power the calculation
-    /// can tell from rounding, and no wires overlap.
+    /// can tell from rounding and does not radiate several times that, and
+    /// no wires overlap.
     fn calculated(project: &Project, options: &CalcOptions, frequency_mhz: f64) -> Result<(Self, bool), String> {
         let options = CalcOptions {
             frequency_mhz: Some(frequency_mhz),
@@ -343,7 +344,7 @@ impl Figures {
         };
         let meaningless = |w: &mmana_core::CalcWarning| {
             use WarningCode::*;
-            matches!(w.code, NonPositivePower | NegligiblePower | OverlappingWires)
+            matches!(w.code, NonPositivePower | NegligiblePower | ExcessRadiation | OverlappingWires)
         };
         Ok((figures, !r.warnings.iter().any(meaningless)))
     }
@@ -466,8 +467,8 @@ fn keeps_its_best(case: &Case) -> Result<(), TestCaseError> {
             let (got, meaningful) = Figures::calculated(&p, &case.options, f).map_err(|e| {
                 TestCaseError::fail(format!("trial {:?} written back does not calculate: {e}", t.values))
             })?;
-            // (an antenna that takes no power, or whose wires overlap, has
-            // figures of rounding; such a trial scored the least)
+            // (an antenna that takes no power, radiates several times what it
+            // takes, or whose wires overlap, has figures of rounding; such a trial scored the least)
             if meaningful {
                 prop_assert!(got.close(&want), "trial {:?} written back: {got:?}, listed {want:?}", t.values);
             } else if !case.setup.sweep_only {

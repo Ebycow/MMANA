@@ -48,18 +48,7 @@ impl Mininec {
         na: i32,
         mut sink: impl FnMut(FarFieldSample),
     ) {
-        let p = self.p;
-        // impedance = 1/sqrt(dielectric constant) for each medium
-        let mut mz1 = vec![0.0; self.nm + 1];
-        let mut mz2 = vec![0.0; self.nm + 1];
-        for i in 1..=self.nm {
-            let z6 = self.med_t[i];
-            let z7 = -self.med_v[i] / (2.0 * p * self.f * 8.85E-06);
-            let (w6, w7) = csqrt(z6, z7);
-            let d = w6 * w6 + w7 * w7;
-            mz1[i] = w6 / d;
-            mz2[i] = -w7 / d;
-        }
+        let (mz1, mz2) = self.media_impedance();
         let nz = if nz == 0 { 1 } else { nz };
         let na = if na == 0 { 1 } else { na };
         let mut dirs = Vec::with_capacity(nz.max(0) as usize * na.max(0) as usize);
@@ -74,6 +63,37 @@ impl Mininec {
         }
         let samples = crate::par::map(dirs.len(), |d| self.far_field_at(dirs[d].0, dirs[d].1, &mz1, &mz2));
         samples.into_iter().for_each(&mut sink);
+    }
+
+    /// 1/sqrt(dielectric constant) of each medium (from index 1).
+    fn media_impedance(&self) -> (Vec<f64>, Vec<f64>) {
+        let p = self.p;
+        let mut mz1 = vec![0.0; self.nm + 1];
+        let mut mz2 = vec![0.0; self.nm + 1];
+        for i in 1..=self.nm {
+            let z6 = self.med_t[i];
+            let z7 = -self.med_v[i] / (2.0 * p * self.f * 8.85E-06);
+            let (w6, w7) = csqrt(z6, z7);
+            let d = w6 * w6 + w7 * w7;
+            mz1[i] = w6 / d;
+            mz2[i] = -w7 / d;
+        }
+        (mz1, mz2)
+    }
+
+    /// The power radiated in every direction ÷ the input power, from `n`
+    /// directions spread evenly over the sphere. They lie on a spiral, each at
+    /// a height of its own: a grid has few zenith angles, which can all fall
+    /// on the lobes of an antenna many wavelengths above the ground.
+    pub fn radiated_ratio(&self, n: usize) -> f64 {
+        let (mz1, mz2) = self.media_impedance();
+        let golden = 180.0 * (3.0 - 5f64.sqrt());
+        let gains = crate::par::map(n, |i| {
+            let zenith = (1.0 - (2 * i + 1) as f64 / n as f64).acos().to_degrees();
+            let db = self.far_field_at((i as f64 * golden) % 360.0, zenith, &mz1, &mz2).total_db;
+            if db <= -999.0 { 0.0 } else { 10f64.powf(db / 10.0) }
+        });
+        gains.iter().sum::<f64>() / n as f64
     }
 
     /// One direction of the S621 scan: azimuth `q1`, zenith `q2` (degrees).

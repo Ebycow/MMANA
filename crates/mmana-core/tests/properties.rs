@@ -717,6 +717,55 @@ fn a_result_whose_power_is_rounding_says_so() {
     assert!(r.total_power_w > 0.0 && r.total_power_w < 1e-6 * apparent);
 }
 
+#[test]
+fn an_antenna_that_radiates_several_times_its_input_says_so() {
+    let warned = |p: &Project| calc(p).warnings.iter().any(|w| w.code == WarningCode::ExcessRadiation);
+    let sample = |name: &str| {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/maa").join(name);
+        mmana_core::maa::parse_bytes(&std::fs::read(path).unwrap()).project
+    };
+    // the Beverage, its wire 3 m up as it is, then lower
+    let beverage = |height: f64| {
+        let mut p = sample("BEVERAGE.MAA");
+        for end in p.antenna.wires.iter_mut().flat_map(|w| [&mut w.start, &mut w.end]) {
+            end.z = if end.z == 0.0 { 0.0 } else { height };
+        }
+        p
+    };
+    assert!(!warned(&beverage(3.0)));
+    assert!(warned(&beverage(0.5)));
+    // a horizontal dipole over real ground: low ones are in use
+    let dipole = |wavelengths: f64| {
+        let mut p = sample("DP160.MAA");
+        p.environment.ground = GroundKind::Real;
+        p.environment.height = wavelengths * 299.79 / p.antenna.frequency_mhz;
+        p
+    };
+    assert!(!warned(&dipole(0.25)) && !warned(&dipole(0.05)));
+    assert!(warned(&dipole(0.01)));
+}
+
+#[test]
+fn no_sample_radiates_several_times_its_input() {
+    // as they are, and 1 to 50 wavelengths above the ground, where the
+    // pattern has many narrow lobes
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/maa");
+    for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+        let original = mmana_core::maa::parse_bytes(&std::fs::read(&path).unwrap()).project;
+        let mut cases = vec![original.clone()];
+        for (ground, wavelengths) in [(GroundKind::Perfect, 50.0), (GroundKind::Real, 1.0), (GroundKind::Real, 50.0)] {
+            let mut p = original.clone();
+            p.environment.ground = ground;
+            p.environment.height = wavelengths * 299.79 / p.antenna.frequency_mhz;
+            cases.push(p);
+        }
+        for p in cases {
+            let Ok(r) = calculate(&p, &CalcOptions::default()) else { continue };
+            assert!(r.warnings.iter().all(|w| w.code != WarningCode::ExcessRadiation), "{path:?} {:?}", r.warnings);
+        }
+    }
+}
+
 fn drift_warned(p: &Project) -> bool {
     calc(p).warnings.iter().any(|w| w.message.contains("segments: beyond about 250 on one conductor"))
 }
