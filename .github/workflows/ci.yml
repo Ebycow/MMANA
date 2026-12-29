@@ -23,7 +23,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -54,7 +54,7 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -78,10 +78,10 @@ jobs:
       # the CLI must be the version of the wasm-bindgen crate in Cargo.lock
       - id: wasm-bindgen
         run: echo "version=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@v2.88.1
+      - uses: taiki-e/install-action@v2.91.6
         with:
           tool: wasm-bindgen@${{ steps.wasm-bindgen.outputs.version }}
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
